@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import "bun-match-svg"
 import { convertCircuitJsonToDrawingSvg } from "../lib"
+import { layoutWeave } from "../lib/harness-weave"
 import { measureWeave, permutations } from "./fixtures/weave-crossings"
 
 test("crossed wires are drawn as separate, traceable crossings for any wiring", async () => {
@@ -37,6 +38,36 @@ test("crossed wires are drawn as separate, traceable crossings for any wiring", 
     straightRuns: false,
     wrongCrossingCounts: 0,
   })
+  for (const wires of [
+    [-1, 2, 1, -2, 0].map((toLane, index) => ({
+      fromLane: index - 2,
+      toLane,
+    })),
+    [2, 5, 4, 1, 3].map((toLane, index) => ({
+      fromLane: index + 1,
+      toLane,
+    })),
+    [0, 2, 3, 5, 7].map((fromLane, index) => ({
+      fromLane,
+      toLane: [2, 7, 5, 0, 3][index] ?? 0,
+    })),
+  ]) {
+    const weave = layoutWeave(wires)
+    for (const [index, wire] of wires.entries()) {
+      const path = weave.paths[index] ?? []
+      expect(path[0]?.y ?? wire.fromLane).toBe(wire.fromLane)
+      expect(path.at(-1)?.y ?? wire.fromLane).toBe(wire.toLane)
+      for (let step = 1; step < path.length; step++) {
+        const prev = path[step - 1]
+        const curr = path[step]
+        if (!prev || !curr) continue
+        const dx = curr.x - prev.x
+        const dy = Math.abs(curr.y - prev.y)
+        expect(dx).toBeGreaterThan(0)
+        expect(dy === 0 || Math.abs(dy - dx) < 1e-9).toBe(true)
+      }
+    }
+  }
 
   const cable = (id: string, pins: number, toPins: number[]) => [
     {

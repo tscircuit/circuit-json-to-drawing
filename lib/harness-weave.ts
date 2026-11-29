@@ -1,3 +1,5 @@
+import { exchangeWeaveNeighbors } from "./exchange-weave-neighbors"
+
 /** Crossing layout for a bundle of wires, in lane units: lanes are 1 apart
  * and a wire changes lanes on 45 degree runs. */
 export interface WeaveWire {
@@ -162,64 +164,6 @@ function placeInOrder(wires: WeaveWire[], movers: Mover[]): Weave | undefined {
   }
 }
 
-/** Exchange neighboring wires that are out of order, one column of exchanges
- * at a time, until every wire is in its to lane. Always succeeds, with one
- * crossing per out-of-order pair; wires being passed step aside by one lane. */
-function exchangeNeighbors(wires: WeaveWire[]): Weave {
-  const lanes = wires
-    .map((_, index) => index)
-    .sort((a, b) => wires[a]!.fromLane - wires[b]!.fromLane)
-  const positions = wires.map((wire) => [wire.fromLane])
-  const lastMove = wires.map(() => 0)
-  for (;;) {
-    const outOfOrder = (lane: number) =>
-      wires[lanes[lane]!]!.toLane > wires[lanes[lane + 1]!]!.toLane
-    const candidates = lanes.flatMap((_, lane) =>
-      lane + 1 < lanes.length && outOfOrder(lane) ? [lane] : [],
-    )
-    if (!candidates.length) break
-    // A wire already travelling keeps going, which keeps its run straight.
-    const continuing = (lane: number) =>
-      lastMove[lanes[lane]!] === 1 || lastMove[lanes[lane + 1]!] === -1
-    const taken = new Set<number>()
-    const chosen: number[] = []
-    for (const lane of [
-      ...candidates.filter(continuing),
-      ...candidates.filter((lane) => !continuing(lane)),
-    ]) {
-      if (taken.has(lane) || taken.has(lane + 1)) continue
-      taken.add(lane).add(lane + 1)
-      chosen.push(lane)
-    }
-    lastMove.fill(0)
-    for (const lane of chosen) {
-      const upper = lanes[lane]!
-      const lower = lanes[lane + 1]!
-      lanes[lane] = lower
-      lanes[lane + 1] = upper
-      lastMove[upper] = 1
-      lastMove[lower] = -1
-    }
-    for (const [lane, wire] of lanes.entries()) positions[wire]!.push(lane)
-  }
-  const width = positions[0]!.length - 1
-  return {
-    paths: positions.map((lanesByColumn) => {
-      const points = lanesByColumn.map((y, x) => ({ x, y }))
-      // Keep only the points where the wire changes direction.
-      const corners = points.filter((point, at) => {
-        const before = points[at - 1]
-        const after = points[at + 1]
-        if (!before) return after !== undefined && after.y !== point.y
-        if (!after) return before.y !== point.y
-        return after.y - point.y !== point.y - before.y
-      })
-      return corners
-    }),
-    width,
-  }
-}
-
 /** Lay out the crossings of a bundle so that two wires cross exactly when
  * their order differs between the ends, every crossing is a separate point
  * away from any bend, and no two wires share a line. One straight run per
@@ -246,5 +190,5 @@ export function layoutWeave(wires: WeaveWire[]): Weave {
     const weave = placeInOrder(wires, [...movers].sort(order))
     if (weave && (!best || weave.width < best.width)) best = weave
   }
-  return best ?? exchangeNeighbors(wires)
+  return best ?? exchangeWeaveNeighbors(wires)
 }
