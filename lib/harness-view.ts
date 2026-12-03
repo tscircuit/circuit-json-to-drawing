@@ -305,16 +305,15 @@ export function renderHarnessView(
     )
   const strokePath = (index: number, width: number, color: string) =>
     `<path d="${paths[index]}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round"/>`
+  const wireInnerWidth = wireWidth - 2 * drawingStyle.harnessWireOutlineWidth
   const wireSvg = drawOrder
     .map(
       (index) =>
         (halo ? strokePath(index, wireWidth + 2 * halo, "white") : "") +
         strokePath(index, wireWidth, "black") +
-        strokePath(
-          index,
-          wireWidth - 2 * drawingStyle.harnessWireOutlineWidth,
-          "white",
-        ),
+        (wireInnerWidth > 1e-9
+          ? strokePath(index, wireInnerWidth, "white")
+          : ""),
     )
     .join("")
 
