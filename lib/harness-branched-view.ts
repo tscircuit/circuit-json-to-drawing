@@ -252,22 +252,30 @@ export function renderBranchedHarnessView(
       ? ""
       : `<rect data-harness-breakout="true" x="${breakoutX - 1.6}" y="${trunkTop - 1}" width="1.6" height="${trunkBottom - trunkTop + 2}" fill="white" stroke="black" stroke-width="${drawingStyle.harnessOutlineWidth}"/>`
 
+  // Unnamed ends are lettered in order: A for the from connector, then B, C…
+  const fromDesignator = cable.from_connector_name ?? "A"
+  const designators = new Map(
+    branches.map((branch, index) => [
+      branch.cad_cable_branch_id,
+      branch.to_connector_name ?? String.fromCharCode(66 + index),
+    ]),
+  )
   let labels = connectorLabels(
     from,
-    cable.from_connector_name ?? "A",
+    fromDesignator,
     wires.map((wire) => wire.from_pin_number),
     scale,
   )
-  branches.forEach((branch, index) => {
+  for (const branch of branches) {
     labels += connectorLabels(
       placed.get(branch.cad_cable_branch_id)!,
-      branch.to_connector_name ?? String.fromCharCode(66 + index),
+      designators.get(branch.cad_cable_branch_id)!,
       wires
         .filter((w) => w.cad_cable_branch_id === branch.cad_cable_branch_id)
         .map((w) => w.to_pin_number),
       scale,
     )
-  })
+  }
 
   // Every stated length gets one dimension from the from connector's wire
   // exit: to the breakout below the trunk, and to each branch connector on
@@ -324,13 +332,13 @@ export function renderBranchedHarnessView(
       lowestRowY = Math.max(lowestRowY, y)
       dimensions += dimensionLine(
         `length:${branch.cad_cable_branch_id}`,
-        `${cable.name} to ${branch.to_connector_name ?? branch.cad_cable_branch_id}`,
+        `${cable.name} to ${designators.get(branch.cad_cable_branch_id)}`,
         target.rearX,
         y,
         side < 0 ? from.top : from.bottom,
         side < 0 ? target.top : target.bottom,
         (branches.length > 2
-          ? `${cable.from_connector_name ?? "A"}-${branch.to_connector_name ?? branch.cad_cable_branch_id} `
+          ? `${fromDesignator}-${designators.get(branch.cad_cable_branch_id)} `
           : "") + lengthText(branch.nominal_length!, branch.length_tolerance),
       )
     })
