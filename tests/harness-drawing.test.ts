@@ -13,7 +13,7 @@ test("a cable manufacturing sheet renders from cable, wire, table and balloon re
   expect(svg).toContain("50±3mm")
   // Harness sheets are vector output: no rasterized geometry is embedded.
   expect(svg).not.toContain("<image")
-  const ends = resolveCableEnds(harness.cable.cableprinter_string)
+  const ends = resolveCableEnds(harness.cable.cableprinter_string!)
   expect([ends.from.kind, ends.to.kind]).toEqual([
     "jst_ph_housing",
     "jst_ph_housing",
