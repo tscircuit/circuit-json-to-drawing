@@ -16,21 +16,21 @@ import { escapeXml } from "./svg"
 type Point = { x: number; y: number }
 
 /** Paper mm reserved inside the viewport around the connectors. */
-const sideGutter = 18
-const balloonBand = 17
-const dimensionBand = 15
+export const sideGutter = 18
+export const balloonBand = 17
+export const dimensionBand = 15
 const balloonRadius = 2.8
 /** Paper mm a connector designator may occupy, centered 13 mm outside the
  * connector, and the smallest text it is shrunk to before growing outward. */
 const designatorRoom = 11.5
 const designatorMinSize = 2.8
 
-const formatMm = (value: number) => String(Number(value.toFixed(2)))
+export const formatMm = (value: number) => String(Number(value.toFixed(2)))
 const outline = `fill="white" stroke="black" stroke-width="${drawingStyle.harnessOutlineWidth}"`
 const rect = (xa: number, xb: number, ya: number, yb: number) =>
   `<rect x="${Math.min(xa, xb)}" y="${Math.min(ya, yb)}" width="${Math.abs(xb - xa)}" height="${Math.abs(yb - ya)}" ${outline}/>`
 /** Vertically centered text without relying on renderer baseline support. */
-const text = (
+export const text = (
   point: Point,
   size: number,
   anchor: "start" | "middle" | "end",
@@ -38,7 +38,7 @@ const text = (
 ) =>
   `<text x="${point.x}" y="${point.y + size * 0.35}" font-size="${size}" text-anchor="${anchor}" fill="${drawingStyle.textColor}">${escapeXml(content)}</text>`
 
-interface PlacedConnector {
+export interface PlacedConnector {
   connector: CableConnector
   /** Wire-exit face; the body extends from it toward outward. */
   rearX: number
@@ -49,7 +49,7 @@ interface PlacedConnector {
   pinY: (pin: number) => number
 }
 
-function placeConnector(
+export function placeConnector(
   connector: CableConnector,
   rearX: number,
   centerY: number,
@@ -74,7 +74,7 @@ function placeConnector(
 
 /** Plan view of a housing from cableprinter body dimensions. Crimp housings
  * show a rear lip and one lance window per cavity, populated or not. */
-function connectorSvg(placed: PlacedConnector, scale: number) {
+export function connectorSvg(placed: PlacedConnector, scale: number) {
   const { connector, rearX, matingX, outward, top, bottom } = placed
   const depth = Math.abs(matingX - rearX)
   let svg = rect(rearX, matingX, top, bottom)
@@ -105,7 +105,11 @@ function connectorSvg(placed: PlacedConnector, scale: number) {
   return svg
 }
 
-function balloonSvg(balloon: DrawingBalloon, target: Point, page: DrawingPage) {
+export function balloonSvg(
+  balloon: DrawingBalloon,
+  target: Point,
+  page: DrawingPage,
+) {
   const diameter = 2 * balloonRadius
   const origin = anchoredBoxOrigin(
     paperToSvg(balloon.anchor_position, page),
@@ -158,6 +162,68 @@ function balloonSvg(balloon: DrawingBalloon, target: Point, page: DrawingPage) {
 
 /** Draw one cable flattened: from end at left, to end at right, one ribbon per
  * wire. Connectors use view scale; the span between them is schematic. */
+/** Where a connector balloon's leader lands: on the body near its top edge,
+ * or near its bottom edge for a balloon placed below the connector. */
+export const connectorTarget = (
+  placed: PlacedConnector,
+  fromBelow = false,
+): Point => {
+  const inset = Math.min(3, 0.25 * (placed.bottom - placed.top))
+  return {
+    x:
+      placed.rearX +
+      placed.outward * 0.3 * Math.abs(placed.matingX - placed.rearX),
+    y: fromBelow ? placed.bottom - inset : placed.top + inset,
+  }
+}
+
+/** Designator beside a connector and the numbers of its populated pins. */
+export function connectorLabels(
+  placed: PlacedConnector,
+  name: string,
+  populatedPins: number[],
+  scale: number,
+) {
+  const centerY = (placed.top + placed.bottom) / 2
+  const { connector, outward } = placed
+  const outerX =
+    placed.matingX +
+    (connector.kind === "usb_c_plug"
+      ? outward * connector.shellDepth * scale
+      : 0)
+  // Designators share the gutter outside the pin numbers. A long name is
+  // set smaller to fit it; past the smallest size it grows outward instead.
+  const nameWidth = (size: number) => 0.62 * size * name.length
+  const nameSize = Math.max(
+    designatorMinSize,
+    Math.min(5, designatorRoom / nameWidth(1)),
+  )
+  let labels =
+    nameWidth(nameSize) <= designatorRoom + 1e-9
+      ? text({ x: outerX + outward * 13, y: centerY }, nameSize, "middle", name)
+      : text(
+          { x: outerX + outward * (13 - designatorRoom / 2), y: centerY },
+          nameSize,
+          outward < 0 ? "end" : "start",
+          name,
+        )
+  const count = contactCount(connector)
+  if (!count) return labels
+  // Every populated cavity is numbered when the pitch leaves room; the
+  // first and last positions always are.
+  const pinPitch = "pitch" in connector ? connector.pitch * scale : 0
+  const numbered = new Set([1, count])
+  if (pinPitch >= 3) for (const pin of populatedPins) numbered.add(pin)
+  for (const pin of numbered)
+    labels += text(
+      { x: outerX + outward * 2.5, y: placed.pinY(pin) },
+      Math.min(3.4, Math.max(2.6, 0.7 * pinPitch)),
+      outward < 0 ? "end" : "start",
+      String(pin),
+    )
+  return labels
+}
+
 export function renderHarnessView(
   view: DrawingWiringHarnessView,
   page: DrawingPage,
@@ -322,49 +388,13 @@ export function renderHarnessView(
   for (const [placed, name, pinKey] of [
     [from, cable.from_connector_name ?? "A", "from_pin_number"],
     [to, cable.to_connector_name ?? "B", "to_pin_number"],
-  ] as const) {
-    const { connector, outward } = placed
-    const outerX =
-      placed.matingX +
-      (connector.kind === "usb_c_plug"
-        ? outward * connector.shellDepth * scale
-        : 0)
-    // Designators share the gutter outside the pin numbers. A long name is
-    // set smaller to fit it; past the smallest size it grows outward instead.
-    const nameWidth = (size: number) => 0.62 * size * name.length
-    const nameSize = Math.max(
-      designatorMinSize,
-      Math.min(5, designatorRoom / nameWidth(1)),
+  ] as const)
+    labels += connectorLabels(
+      placed,
+      name,
+      wires.map((wire) => wire[pinKey]),
+      scale,
     )
-    labels +=
-      nameWidth(nameSize) <= designatorRoom + 1e-9
-        ? text(
-            { x: outerX + outward * 13, y: centerY },
-            nameSize,
-            "middle",
-            name,
-          )
-        : text(
-            { x: outerX + outward * (13 - designatorRoom / 2), y: centerY },
-            nameSize,
-            outward < 0 ? "end" : "start",
-            name,
-          )
-    const count = contactCount(connector)
-    if (!count) continue
-    // Every populated cavity is numbered when the pitch leaves room; the
-    // first and last positions always are.
-    const pinPitch = "pitch" in connector ? connector.pitch * scale : 0
-    const numbered = new Set([1, count])
-    if (pinPitch >= 3) for (const wire of wires) numbered.add(wire[pinKey])
-    for (const pin of numbered)
-      labels += text(
-        { x: outerX + outward * 2.5, y: placed.pinY(pin) },
-        Math.min(3.4, Math.max(2.6, 0.7 * pinPitch)),
-        outward < 0 ? "end" : "start",
-        String(pin),
-      )
-  }
 
   let dimension = ""
   if (cable.nominal_length !== undefined) {
@@ -391,12 +421,6 @@ export function renderHarnessView(
     rx: 3,
     ry: Math.abs(laneY(runs.length - 1) - laneY(0)) / 2 + wireWidth / 2 + 1.6,
   }
-  const connectorTarget = (placed: PlacedConnector): Point => ({
-    x:
-      placed.rearX +
-      placed.outward * 0.3 * Math.abs(placed.matingX - placed.rearX),
-    y: placed.top + Math.min(3, 0.25 * (placed.bottom - placed.top)),
-  })
   // Balloon positions are stated; only the leader tip is resolved here.
   const callouts = balloons
     .map((balloon) =>

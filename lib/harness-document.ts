@@ -2,6 +2,7 @@ import {
   type CadCable,
   type CadCableWire,
   cad_cable,
+  cad_cable_branch,
   cad_cable_wire,
   type DrawingBalloon,
   type DrawingWiringHarnessView,
@@ -11,6 +12,11 @@ import {
   drawing_page,
 } from "circuit-json"
 import { type CableEnds, contactCount, resolveCableEnds } from "./cable-ends"
+import {
+  type BranchedHarnessCable,
+  resolveBranchConnector,
+  validateBranchedHarnessCable,
+} from "./harness-branched-view"
 import { paperToSvg } from "./paper"
 import type { DrawingDocument } from "./types"
 
@@ -43,7 +49,9 @@ export function parseHarnessDrawing(input: DrawingDocument) {
     }
   }
   const cables = new Map<string, HarnessCable>()
-  if (!views.length && !balloons.length) return { views, balloons, cables }
+  const branched = new Map<string, BranchedHarnessCable>()
+  if (!views.length && !balloons.length)
+    return { views, balloons, cables, branched }
 
   const pages = new Map<string, DrawingPage>()
   for (const record of input)
@@ -63,29 +71,75 @@ export function parseHarnessDrawing(input: DrawingDocument) {
     if (record.type !== "cad_cable") continue
     const id = (record as { cad_cable_id?: unknown }).cad_cable_id
     if (typeof id !== "string" || !cableIds.has(id)) continue
-    if (cables.has(id)) throw Error(`Duplicate cable ID: ${id}`)
+    if (cables.has(id) || branched.has(id))
+      throw Error(`Duplicate cable ID: ${id}`)
     const cable = cad_cable.parse(record)
+    if (cable.from_connector_cableprinter_string !== undefined) {
+      branched.set(id, {
+        cable,
+        from: resolveBranchConnector(cable.from_connector_cableprinter_string),
+        branches: [],
+        wires: [],
+      })
+      continue
+    }
     cables.set(id, {
       cable,
-      ends: resolveCableEnds(cable.cableprinter_string),
+      // circuit-json requires the definition on every two-ended cable.
+      ends: resolveCableEnds(cable.cableprinter_string!),
       wires: [],
     })
   }
   for (const id of cableIds)
-    if (!cables.has(id))
+    if (!cables.has(id) && !branched.has(id))
       throw Error(`Harness drawing references missing cable: ${id}`)
+  const branchIds = new Set<string>()
+  for (const record of input) {
+    if (record.type !== "cad_cable_branch") continue
+    const target = branched.get(
+      (record as { cad_cable_id?: string }).cad_cable_id ?? "",
+    )
+    if (!target) continue
+    const branch = cad_cable_branch.parse(record)
+    if (branchIds.has(branch.cad_cable_branch_id))
+      throw Error(`Duplicate cable branch ID: ${branch.cad_cable_branch_id}`)
+    branchIds.add(branch.cad_cable_branch_id)
+    target.branches.push({
+      ...branch,
+      connector: resolveBranchConnector(
+        branch.to_connector_cableprinter_string,
+      ),
+    })
+  }
   const wireIds = new Set<string>()
   for (const record of input) {
     if (record.type !== "cad_cable_wire") continue
-    const target = cables.get(
-      (record as { cad_cable_id?: string }).cad_cable_id ?? "",
-    )
+    const cableId = (record as { cad_cable_id?: string }).cad_cable_id ?? ""
+    const branchedTarget = branched.get(cableId)
+    if (branchedTarget) {
+      const wire = cad_cable_wire.parse(record)
+      if (wireIds.has(wire.cad_cable_wire_id))
+        throw Error(`Duplicate cable wire ID: ${wire.cad_cable_wire_id}`)
+      wireIds.add(wire.cad_cable_wire_id)
+      const branchId = wire.cad_cable_branch_id
+      if (branchId === undefined)
+        throw Error(
+          `Wire ${wire.cad_cable_wire_id} of branched cable ${cableId} needs a cad_cable_branch_id`,
+        )
+      branchedTarget.wires.push({ ...wire, cad_cable_branch_id: branchId })
+      continue
+    }
+    const target = cables.get(cableId)
     if (!target) continue
     const wire = cad_cable_wire.parse(record)
     if (wireIds.has(wire.cad_cable_wire_id))
       throw Error(`Duplicate cable wire ID: ${wire.cad_cable_wire_id}`)
     wireIds.add(wire.cad_cable_wire_id)
     target.wires.push(wire)
+  }
+  for (const harness of branched.values()) {
+    validateBranchedHarnessCable(harness)
+    harness.wires.sort((a, b) => a.from_pin_number - b.from_pin_number)
   }
   for (const { cable, ends, wires } of cables.values()) {
     const counts = {
@@ -151,6 +205,23 @@ export function parseHarnessDrawing(input: DrawingDocument) {
       throw Error(
         `Balloon ${balloon.drawing_balloon_id} references missing harness view ${balloon.drawing_wiring_harness_view_id}`,
       )
-  return { views, balloons, cables }
+  for (const balloon of balloons) {
+    const view = views.find(
+      (v) =>
+        v.drawing_wiring_harness_view_id ===
+        balloon.drawing_wiring_harness_view_id,
+    )!
+    const harness = branched.get(view.cad_cable_id)
+    if (!harness || balloon.harness_target !== "to_connector") continue
+    if (
+      !harness.branches.some(
+        (b) => b.cad_cable_branch_id === balloon.cad_cable_branch_id,
+      )
+    )
+      throw Error(
+        `Balloon ${balloon.drawing_balloon_id} points at a branch connector and needs the cad_cable_branch_id of a branch of cable ${view.cad_cable_id}`,
+      )
+  }
+  return { views, balloons, cables, branched }
 }
 export type HarnessDrawing = ReturnType<typeof parseHarnessDrawing>
