@@ -7,7 +7,7 @@ import {
   drawing_table_cell,
 } from "circuit-json"
 import { drawingStyle } from "./drawing-style"
-import { anchoredBoxOrigin, isOnPaper, paperToSvg, svgToPaper } from "./paper"
+import { anchoredBoxOrigin, paperToSvg } from "./paper"
 import { escapeXml } from "./svg"
 import type { DrawingDocument } from "./types"
 
@@ -53,7 +53,17 @@ export function parseDrawingTables(input: DrawingDocument) {
       height,
     )
     const corners = [origin, { x: origin.x + width, y: origin.y + height }]
-    if (corners.some((corner) => !isOnPaper(svgToPaper(corner, page), page)))
+    if (
+      corners.some(
+        (corner) =>
+          !Number.isFinite(corner.x) ||
+          !Number.isFinite(corner.y) ||
+          corner.x < -1e-9 ||
+          corner.y < -1e-9 ||
+          corner.x > page.width + 1e-9 ||
+          corner.y > page.height + 1e-9,
+      )
+    )
       throw Error(
         `Drawing table ${table.drawing_table_id} extends outside its drawing page`,
       )
@@ -127,17 +137,20 @@ export function renderDrawingTables(
         const bottom = edge(table.row_heights, origin.y, cell.end_row_index + 1)
         const size = cell.font_size ?? defaultFontSize
         const align = cell.horizontal_align ?? "center"
-        const available = right - left - 2 * cellPadding
-        // Monospace advance is about 0.6 em; squeeze only text that overflows.
+        const cellWidth = right - left
+        const pad = Math.min(cellPadding, cellWidth / 4)
+        const available = cellWidth - 2 * pad
+        const glyphCount = [...cell.text].length
+        // Monospace advance is about 0.6 em; squeeze only non-empty text that overflows.
         const fit =
-          [...cell.text].length * size * 0.6 > available
-            ? ` textLength="${Math.max(available, 1)}" lengthAdjust="spacingAndGlyphs"`
+          glyphCount > 0 && glyphCount * size * 0.6 > available
+            ? ` textLength="${available}" lengthAdjust="spacingAndGlyphs"`
             : ""
         const x =
           align === "left"
-            ? left + cellPadding
+            ? left + pad
             : align === "right"
-              ? right - cellPadding
+              ? right - pad
               : (left + right) / 2
         svg += `<g data-drawing-table-cell-id="${escapeXml(cell.drawing_table_cell_id)}"><rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" fill="none" ${stroke}/><text x="${x}" y="${(top + bottom) / 2 + size * 0.35}" font-size="${size}" text-anchor="${align === "left" ? "start" : align === "right" ? "end" : "middle"}" fill="${drawingStyle.textColor}"${fit}>${escapeXml(cell.text)}</text></g>`
       }

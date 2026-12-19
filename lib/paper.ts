@@ -60,15 +60,17 @@ export function anchoredBoxOrigin(
           : height / 2),
   }
 }
+const PAPER_BOUNDS_EPSILON = 1e-9
+
 export function isOnPaper(point: Point, page: DrawingPage, margin = 0) {
   const p = paperToSvg(point, page)
   return (
     Number.isFinite(p.x) &&
     Number.isFinite(p.y) &&
-    p.x >= margin &&
-    p.y >= margin &&
-    p.x <= page.width - margin &&
-    p.y <= page.height - margin
+    p.x >= margin - PAPER_BOUNDS_EPSILON &&
+    p.y >= margin - PAPER_BOUNDS_EPSILON &&
+    p.x <= page.width - margin + PAPER_BOUNDS_EPSILON &&
+    p.y <= page.height - margin + PAPER_BOUNDS_EPSILON
   )
 }
 /** Resolve each annotation axis independently into page-anchor coordinates. */
